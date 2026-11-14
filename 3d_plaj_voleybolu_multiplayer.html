@@ -1,0 +1,1445 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Süper Voleybol - Wi-Fi Multiplayer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0f172a;
+            font-family: 'Fredoka', 'Inter', sans-serif;
+            touch-action: none;
+        }
+        #game-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 1;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 2px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+        }
+        .btn-3d {
+            transition: all 0.12s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 6px 0 rgba(0,0,0,0.35), 0 10px 20px rgba(0,0,0,0.25);
+        }
+        .btn-3d:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 rgba(0,0,0,0.35), 0 4px 10px rgba(0,0,0,0.2);
+        }
+        /* Virtual Joystick & Action Buttons */
+        .joystick-zone {
+            position: absolute;
+            bottom: 28px;
+            left: 28px;
+            width: 136px;
+            height: 136px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.14);
+            border: 3px solid rgba(255, 255, 255, 0.35);
+            backdrop-filter: blur(6px);
+            z-index: 20;
+            touch-action: none;
+        }
+        .joystick-knob {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 58px;
+            height: 58px;
+            margin-top: -29px;
+            margin-left: -29px;
+            border-radius: 9999px;
+            background: radial-gradient(circle at 30% 30%, #ffffff, #cbd5e1);
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+            pointer-events: none;
+            transition: transform 0.04s linear;
+        }
+        @keyframes pulseGlow {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.06); }
+        }
+        .animate-Banner {
+            animation: pulseGlow 1.5s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Render Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- TOP SCOREBOARD & HUD -->
+    <div id="hud-bar" class="hidden fixed top-0 left-0 right-0 z-20 pointer-events-none flex flex-col items-center pt-2 px-3">
+        <div class="w-full max-w-4xl flex items-center justify-between gap-2">
+            <!-- Left buttons -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="btn-menu" class="glass-panel text-white px-3 py-2 rounded-2xl text-sm md:text-base font-bold flex items-center gap-1.5 hover:bg-slate-800/80 active:scale-95 transition">
+                    <span>🏠</span> <span class="hidden sm:inline">Menü</span>
+                </button>
+                <button id="btn-camera" class="glass-panel text-amber-300 px-3 py-2 rounded-2xl text-sm md:text-base font-bold flex items-center gap-1.5 hover:bg-slate-800/80 active:scale-95 transition">
+                    <span>🎥</span> <span id="camera-label">TV Kamera</span>
+                </button>
+            </div>
+
+            <!-- Score Pill -->
+            <div class="glass-panel px-5 py-1.5 rounded-3xl flex items-center gap-4 border-2 border-white/25 pointer-events-auto">
+                <div class="flex items-center gap-2">
+                    <span class="w-3.5 h-3.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]"></span>
+                    <span id="p1-name-hud" class="text-cyan-300 font-bold text-xs md:text-sm tracking-wide">MAVİ</span>
+                    <span id="score-p1" class="text-white font-black text-2xl md:text-4xl">0</span>
+                </div>
+                <div class="text-slate-400 font-black text-lg">:</div>
+                <div class="flex items-center gap-2">
+                    <span id="score-p2" class="text-white font-black text-2xl md:text-4xl">0</span>
+                    <span id="p2-name-hud" class="text-rose-400 font-bold text-xs md:text-sm tracking-wide">KIRMIZI</span>
+                    <span class="w-3.5 h-3.5 rounded-full bg-rose-500 shadow-[0_0_10px_#f43f5e]"></span>
+                </div>
+            </div>
+
+            <!-- Right status & sound -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <div id="net-badge" class="hidden glass-panel px-3 py-1.5 rounded-2xl text-xs font-bold text-emerald-400 items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span id="net-badge-text">Wi-Fi Bağlı</span>
+                </div>
+                <button id="btn-sound" class="glass-panel text-white px-3 py-2 rounded-2xl text-sm md:text-base font-bold hover:bg-slate-800/80 active:scale-95 transition">
+                    🔊
+                </button>
+            </div>
+        </div>
+
+        <!-- Center Point Announcement Banner -->
+        <div id="point-banner" class="hidden mt-6 px-8 py-3 rounded-3xl glass-panel border-2 border-amber-400/60 text-center animate-Banner">
+            <div id="point-banner-title" class="text-2xl md:text-4xl font-black text-amber-300 drop-shadow">SÜPER SMAÇ!</div>
+            <div id="point-banner-sub" class="text-xs md:text-sm text-white/90 font-semibold mt-0.5">Mavi Takım Sayı Aldı!</div>
+        </div>
+    </div>
+
+    <!-- MOBILE / TABLET TOUCH CONTROLS (Also usable on touch laptops) -->
+    <div id="touch-controls" class="hidden fixed inset-0 pointer-events-none z-20">
+        <!-- Left Joystick -->
+        <div id="joy-left" class="joystick-zone pointer-events-auto">
+            <div id="joy-left-knob" class="joystick-knob"></div>
+            <div class="absolute -top-6 left-0 right-0 text-center text-[11px] font-bold text-white/70">HAREKET</div>
+        </div>
+
+        <!-- Right Action Buttons -->
+        <div class="fixed bottom-7 right-6 flex items-end gap-3 pointer-events-auto">
+            <button id="btn-touch-dive" class="w-20 h-20 rounded-full bg-gradient-to-b from-cyan-400 to-blue-600 border-4 border-white/60 text-white font-black text-xs shadow-xl active:scale-90 transition flex flex-col items-center justify-center">
+                <span class="text-xl">⚡</span>
+                <span>KURTAR</span>
+            </button>
+            <button id="btn-touch-jump" class="w-28 h-28 rounded-full bg-gradient-to-b from-amber-400 via-orange-500 to-rose-600 border-4 border-white/80 text-white font-black text-sm shadow-2xl active:scale-90 transition flex flex-col items-center justify-center">
+                <span class="text-3xl">🏐</span>
+                <span>ZIPLA / SMAÇ</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- PC KEYBOARD HINT BAR -->
+    <div id="pc-hint" class="hidden fixed bottom-2 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
+        <div class="glass-panel px-4 py-1.5 rounded-full text-xs text-slate-200/90 font-medium flex items-center gap-4">
+            <span>🏃 <b>W A S D</b> veya <b>Yön Tuşları</b>: Hareket</span>
+            <span>🏐 <b>SPACE (Boşluk)</b>: Zıpla & Smaç</span>
+            <span>⚡ <b>SHIFT</b>: Hızlı Atla / Kurtar</span>
+        </div>
+    </div>
+
+    <!-- MAIN MENU & MULTIPLAYER LOBBY MODAL -->
+    <div id="menu-modal" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md overflow-y-auto">
+        <div class="glass-panel w-full max-w-xl rounded-3xl p-6 md:p-8 text-white border-2 border-white/20 my-auto">
+            <!-- Header -->
+            <div class="text-center mb-6">
+                <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-xs font-bold mb-2">
+                    <span>🏐 3D AKICI FİZİK</span>
+                    <span>•</span>
+                    <span>MOBİL / TABLET / PC</span>
+                </div>
+                <h1 class="text-3xl md:text-5xl font-black tracking-tight bg-gradient-to-r from-cyan-300 via-white to-amber-300 bg-clip-text text-transparent">
+                    SÜPER VOLEYBOL 3D
+                </h1>
+                <p class="text-slate-300 text-xs md:text-sm mt-1">
+                    Kolay kontrollü, otomatik nişan yardımlı 3 boyutlu plaj voleybolu!
+                </p>
+            </div>
+
+            <!-- MAIN MENU VIEW -->
+            <div id="view-main" class="space-y-3.5">
+                <!-- Wi-Fi Multiplayer Card -->
+                <div class="p-4 rounded-2xl bg-gradient-to-r from-indigo-900/70 to-cyan-900/70 border border-cyan-400/40">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-cyan-300">🌐 Aynı Wi-Fi / Online 2 Kişilik</span>
+                        <span class="text-[11px] bg-cyan-400/20 text-cyan-200 px-2 py-0.5 rounded-md font-semibold">Firebase Gerektirmez</span>
+                    </div>
+                    <p class="text-xs text-slate-200 mb-3">
+                        Bir cihazdan <b>Oda Kur</b>'a basın, diğer telefon/tablet veya PC'den <b>4 haneli kodu</b> girip anında bağlanın!
+                    </p>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button id="btn-host-room" class="btn-3d bg-gradient-to-b from-emerald-400 to-emerald-600 text-slate-950 font-black py-3 px-4 rounded-2xl text-sm md:text-base flex items-center justify-center gap-2">
+                            <span>📡</span> <span>ODA KUR (1. Kişi)</span>
+                        </button>
+                        <button id="btn-join-menu" class="btn-3d bg-gradient-to-b from-cyan-400 to-blue-600 text-white font-black py-3 px-4 rounded-2xl text-sm md:text-base flex items-center justify-center gap-2">
+                            <span>🔗</span> <span>ODAYA KATIL (2. Kişi)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Singleplayer vs AI -->
+                <button id="btn-play-ai" class="btn-3d w-full bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 text-white font-black py-3.5 px-5 rounded-2xl text-base md:text-lg flex items-center justify-between">
+                    <span class="flex items-center gap-2.5">
+                        <span class="text-2xl">🤖</span>
+                        <span class="text-left">
+                            <span class="block leading-tight">TEK KİŞİLİK OYNA</span>
+                            <span class="block text-xs font-normal text-white/90">Yapay Zekaya Karşı Hızlı Maç</span>
+                        </span>
+                    </span>
+                    <span class="text-xl">▶</span>
+                </button>
+
+                <!-- Same Device 2 Player -->
+                <button id="btn-play-local2p" class="btn-3d w-full bg-slate-800 hover:bg-slate-700 border border-white/15 text-white font-bold py-3 px-5 rounded-2xl text-sm md:text-base flex items-center justify-between">
+                    <span class="flex items-center gap-2.5">
+                        <span class="text-xl">🎮</span>
+                        <span class="text-left">
+                            <span class="block leading-tight">AYNI CİHAZDA 2 KİŞİ</span>
+                            <span class="block text-xs font-normal text-slate-300">Klavye: (WASD + Space) vs (Ok Tuşları + Enter)</span>
+                        </span>
+                    </span>
+                    <span class="text-lg">▶</span>
+                </button>
+            </div>
+
+            <!-- HOST LOBBY VIEW -->
+            <div id="view-host" class="hidden space-y-4 text-center py-2">
+                <div class="text-sm font-bold text-cyan-300 uppercase tracking-wider">Oda Hazır! Diğer Cihazdan Bu Kodu Girin:</div>
+                <div id="host-code-display" class="text-5xl md:text-6xl font-black tracking-[0.2em] text-amber-300 bg-slate-900/90 border-2 border-amber-400/50 py-4 rounded-2xl select-all">
+                    ....
+                </div>
+                <div id="host-status" class="text-xs md:text-sm text-slate-300 flex items-center justify-center gap-2">
+                    <span class="w-3 h-3 rounded-full bg-amber-400 animate-ping"></span>
+                    <span>Diğer oyuncunun bağlanması bekleniyor...</span>
+                </div>
+                <div class="pt-2">
+                    <button id="btn-cancel-host" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold">
+                        ← Geri Dön
+                    </button>
+                </div>
+            </div>
+
+            <!-- JOIN LOBBY VIEW -->
+            <div id="view-join" class="hidden space-y-4 text-center py-2">
+                <div class="text-sm font-bold text-cyan-300 uppercase tracking-wider">1. Oyuncunun Ekranındaki 4 Haneli Kodu Girin:</div>
+                <input id="join-code-input" type="tel" maxlength="4" placeholder="1234"
+                    class="w-48 text-center text-4xl font-black tracking-[0.25em] text-white bg-slate-900 border-2 border-cyan-400 rounded-2xl py-3 focus:outline-none focus:ring-4 focus:ring-cyan-500/40" />
+                <div id="join-status" class="text-xs md:text-sm text-amber-300 min-h-[20px]"></div>
+                <div class="flex items-center justify-center gap-3 pt-1">
+                    <button id="btn-cancel-join" class="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold">
+                        ← Geri
+                    </button>
+                    <button id="btn-connect-join" class="btn-3d px-7 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-600 text-white font-black text-sm md:text-base">
+                        BAĞLAN VE BAŞLA 🚀
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- WINNER MODAL -->
+    <div id="win-modal" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
+        <div class="glass-panel w-full max-w-md rounded-3xl p-7 text-center text-white border-2 border-amber-400/50">
+            <div class="text-6xl mb-2">🏆</div>
+            <h2 id="win-title" class="text-3xl font-black text-amber-300 mb-1">MAVİ TAKIM KAZANDI!</h2>
+            <p id="win-score-text" class="text-slate-300 text-sm mb-6">Harika bir maçtı!</p>
+            <div class="flex gap-3 justify-center">
+                <button id="btn-rematch" class="btn-3d flex-1 bg-gradient-to-r from-emerald-400 to-teal-600 text-slate-950 font-black py-3 rounded-2xl">
+                    🔄 TEKRAR OYNA
+                </button>
+                <button id="btn-win-menu" class="px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold">
+                    Menü
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /********************************************************************
+         * 1. SES MOTORU (Web Audio API - Harici ses dosyası gerektirmez)
+         ********************************************************************/
+        class SoundEffects {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+            }
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+            playHit(power = 1) {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = power > 1.2 ? 'sawtooth' : 'triangle';
+                osc.frequency.setValueAtTime(140 * power, now);
+                osc.frequency.exponentialRampToValueAtTime(45, now + 0.14);
+                gain.gain.setValueAtTime(0.35, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.14);
+            }
+            playJump() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.exponentialRampToValueAtTime(480, now + 0.12);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.12);
+            }
+            playScore() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const notes = [523.25, 659.25, 783.99, 1046.5];
+                notes.forEach((freq, idx) => {
+                    const now = this.ctx.currentTime + idx * 0.08;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(0.22, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.25);
+                });
+            }
+        }
+        const sfx = new SoundEffects();
+
+        /********************************************************************
+         * 2. OYUN SABİTLERİ VE DURUMU
+         ********************************************************************/
+        const COURT = {
+            width: 18,      // X ekseni (-9 .. +9) -> Sol saha: -9..0, Sağ saha: 0..+9
+            depth: 10,      // Z ekseni (-5 .. +5)
+            netHeight: 2.35,
+            ballRadius: 0.48,
+            winScore: 7
+        };
+
+        let gameMode = 'menu'; // 'ai', 'local2p', 'host', 'client'
+        let cameraMode = 'tv'; // 'tv' veya 'follow'
+        let scores = { p1: 0, p2: 0 };
+        let servingSide = 1; // 1: Sol (Mavi), 2: Sağ (Kırmızı)
+        let roundFreezeTimer = 0;
+
+        // Oyuncu Durumları
+        const p1State = {
+            x: -4.5, y: 0, z: 0,
+            vx: 0, vy: 0, vz: 0,
+            onGround: true,
+            hitCooldown: 0,
+            diveCooldown: 0,
+            facing: 1,
+            swingAnim: 0
+        };
+
+        const p2State = {
+            x: 4.5, y: 0, z: 0,
+            vx: 0, vy: 0, vz: 0,
+            onGround: true,
+            hitCooldown: 0,
+            diveCooldown: 0,
+            facing: -1,
+            swingAnim: 0
+        };
+
+        // Top Durumu
+        const ballState = {
+            x: -4.5, y: 3.8, z: 0,
+            vx: 0, vy: 0, vz: 0,
+            spinX: 0, spinZ: 0,
+            isWaitingServe: true,
+            lastTouch: 0,
+            spikeEffect: false,
+            landingX: -4.5,
+            landingZ: 0
+        };
+
+        // Girdi Durumları (Yerel ve Uzak Oyuncu)
+        const localInput = { x: 0, z: 0, jump: false, dive: false };
+        const p2LocalInput = { x: 0, z: 0, jump: false, dive: false };
+        const remoteInput = { x: 0, z: 0, jump: false, dive: false };
+
+        /********************************************************************
+         * 3. THREE.JS 3D SAHNE VE GÜZEL MODELLEME
+         ********************************************************************/
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x38bdf8);
+        scene.fog = new THREE.FogExp2(0x7dd3fc, 0.012);
+
+        const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 200);
+        camera.position.set(0, 11.5, 17.5);
+        camera.lookAt(0, 1.2, 0);
+
+        // Işıklandırma
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0xfde68a, 0.75);
+        hemiLight.position.set(0, 30, 0);
+        scene.add(hemiLight);
+
+        const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.1);
+        sunLight.position.set(12, 24, 14);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.near = 2;
+        sunLight.shadow.camera.far = 60;
+        const d = 14;
+        sunLight.shadow.camera.left = -d;
+        sunLight.shadow.camera.right = d;
+        sunLight.shadow.camera.top = d;
+        sunLight.shadow.camera.bottom = -d;
+        scene.add(sunLight);
+
+        // Okyanus & Sahil Çevresi
+        const oceanGeo = new THREE.PlaneGeometry(240, 240);
+        const oceanMat = new THREE.MeshPhongMaterial({ color: 0x0284c7, shininess: 90 });
+        const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+        oceanMesh.rotation.x = -Math.PI / 2;
+        oceanMesh.position.y = -0.35;
+        scene.add(oceanMesh);
+
+        // Geniş Kum Adası
+        const islandGeo = new THREE.CylinderGeometry(22, 26, 0.7, 48);
+        const sandMat = new THREE.MeshLambertMaterial({ color: 0xfde047 });
+        const islandMesh = new THREE.Mesh(islandGeo, sandMat);
+        islandMesh.position.y = -0.35;
+        islandMesh.receiveShadow = true;
+        scene.add(islandMesh);
+
+        // Voleybol Sahası Zemin Katmanı
+        const courtGeo = new THREE.BoxGeometry(COURT.width, 0.08, COURT.depth);
+        const courtMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+        const courtMesh = new THREE.Mesh(courtGeo, courtMat);
+        courtMesh.position.y = -0.02;
+        courtMesh.receiveShadow = true;
+        scene.add(courtMesh);
+
+        // Saha Çizgileri (Beyaz şeritler)
+        function createCourtLines() {
+            const lineGroup = new THREE.Group();
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const thickness = 0.14;
+
+            // Ön ve Arka uzun çizgiler
+            const topLine = new THREE.Mesh(new THREE.BoxGeometry(COURT.width + thickness, 0.04, thickness), lineMat);
+            topLine.position.set(0, 0.02, -COURT.depth / 2);
+            const bottomLine = topLine.clone();
+            bottomLine.position.set(0, 0.02, COURT.depth / 2);
+
+            // Sol, Sağ ve Orta çizgiler
+            const leftLine = new THREE.Mesh(new THREE.BoxGeometry(thickness, 0.04, COURT.depth + thickness), lineMat);
+            leftLine.position.set(-COURT.width / 2, 0.02, 0);
+            const rightLine = leftLine.clone();
+            rightLine.position.set(COURT.width / 2, 0.02, 0);
+            const centerLine = leftLine.clone();
+            centerLine.position.set(0, 0.02, 0);
+
+            lineGroup.add(topLine, bottomLine, leftLine, rightLine, centerLine);
+            scene.add(lineGroup);
+        }
+        createCourtLines();
+
+        // Voleybol Filesi ve Direkler
+        const netGroup = new THREE.Group();
+        const postGeo = new THREE.CylinderGeometry(0.12, 0.12, COURT.netHeight + 0.4, 16);
+        const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 });
+        const post1 = new THREE.Mesh(postGeo, postMat);
+        post1.position.set(0, (COURT.netHeight + 0.4) / 2, -COURT.depth / 2 - 0.3);
+        post1.castShadow = true;
+        const post2 = post1.clone();
+        post2.position.z = COURT.depth / 2 + 0.3;
+        netGroup.add(post1, post2);
+
+        // File Üst Bandı
+        const tapeGeo = new THREE.BoxGeometry(0.1, 0.16, COURT.depth + 0.6);
+        const tapeMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+        const topTape = new THREE.Mesh(tapeGeo, tapeMat);
+        topTape.position.set(0, COURT.netHeight, 0);
+        topTape.castShadow = true;
+        netGroup.add(topTape);
+
+        // File Izgarası
+        const netMeshGeo = new THREE.BoxGeometry(0.04, COURT.netHeight - 0.7, COURT.depth + 0.4, 1, 8, 24);
+        const netMeshMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, wireframe: true, transparent: true, opacity: 0.75 });
+        const netMesh = new THREE.Mesh(netMeshGeo, netMeshMat);
+        netMesh.position.set(0, COURT.netHeight - (COURT.netHeight - 0.7) / 2, 0);
+        netGroup.add(netMesh);
+        scene.add(netGroup);
+
+        // Dekoratif Palmiye Ağaçları
+        function createPalmTree(x, z, scale = 1) {
+            const tree = new THREE.Group();
+            const trunkMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+            for (let i = 0; i < 6; i++) {
+                const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.22 - i * 0.02, 0.26 - i * 0.02, 0.9, 8), trunkMat);
+                seg.position.set(Math.sin(i * 0.15) * 0.25, i * 0.8 + 0.4, 0);
+                seg.rotation.z = -i * 0.06;
+                seg.castShadow = true;
+                tree.add(seg);
+            }
+            const leafMat = new THREE.MeshLambertMaterial({ color: 0x16a34a });
+            for (let a = 0; a < 7; a++) {
+                const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.65, 2.6, 5), leafMat);
+                const angle = (a / 7) * Math.PI * 2;
+                leaf.position.set(0.45 + Math.cos(angle) * 1.1, 5.1, Math.sin(angle) * 1.1);
+                leaf.rotation.z = Math.PI / 2.6;
+                leaf.rotation.y = -angle;
+                leaf.castShadow = true;
+                tree.add(leaf);
+            }
+            tree.position.set(x, 0, z);
+            tree.scale.setScalar(scale);
+            scene.add(tree);
+        }
+        createPalmTree(-12.5, -8, 1.1);
+        createPalmTree(12.5, -8, 1.15);
+        createPalmTree(-14, 6.5, 0.95);
+        createPalmTree(14, 6.5, 1.0);
+
+        // 3D Karakter Modeli Oluşturucu
+        function createAthleteModel(mainColor, bandColor) {
+            const root = new THREE.Group();
+            const bodyGroup = new THREE.Group();
+            root.add(bodyGroup);
+
+            // Gövde (Kapsül / Yuvarlatılmış atletik gövde)
+            const torsoGeo = new THREE.CylinderGeometry(0.38, 0.32, 0.95, 16);
+            const torsoMat = new THREE.MeshStandardMaterial({ color: mainColor, roughness: 0.35 });
+            const torso = new THREE.Mesh(torsoGeo, torsoMat);
+            torso.position.y = 0.75;
+            torso.castShadow = true;
+            bodyGroup.add(torso);
+
+            // Şort
+            const shortsGeo = new THREE.CylinderGeometry(0.35, 0.37, 0.38, 16);
+            const shortsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+            const shorts = new THREE.Mesh(shortsGeo, shortsMat);
+            shorts.position.y = 0.35;
+            bodyGroup.add(shorts);
+
+            // Baş
+            const headGeo = new THREE.SphereGeometry(0.36, 20, 20);
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.45 });
+            const head = new THREE.Mesh(headGeo, skinMat);
+            head.position.y = 1.52;
+            head.castShadow = true;
+            bodyGroup.add(head);
+
+            // Sporcu Kafa Bandı
+            const bandGeo = new THREE.CylinderGeometry(0.37, 0.37, 0.12, 20);
+            const bandMat = new THREE.MeshStandardMaterial({ color: bandColor, emissive: bandColor, emissiveIntensity: 0.15 });
+            const band = new THREE.Mesh(bandGeo, bandMat);
+            band.position.y = 1.62;
+            bodyGroup.add(band);
+
+            // Güneş Gözlüğü (Baktığı yönü net gösterir: +X yönü)
+            const visorGeo = new THREE.BoxGeometry(0.22, 0.14, 0.52);
+            const visorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.8, roughness: 0.1 });
+            const visor = new THREE.Mesh(visorGeo, visorMat);
+            visor.position.set(0.28, 1.53, 0);
+            bodyGroup.add(visor);
+
+            // Kollar (Smaç ve Manşet animasyonu için pivotlu)
+            const armGroup = new THREE.Group();
+            armGroup.position.set(0.1, 1.1, 0);
+            const armGeo = new THREE.CylinderGeometry(0.1, 0.09, 0.65, 12);
+            const leftArm = new THREE.Mesh(armGeo, skinMat);
+            leftArm.position.set(0.25, -0.1, -0.38);
+            leftArm.rotation.z = -Math.PI / 3;
+            const rightArm = leftArm.clone();
+            rightArm.position.z = 0.38;
+            armGroup.add(leftArm, rightArm);
+            bodyGroup.add(armGroup);
+
+            // Oyuncu Altı Renkli Halka
+            const ringGeo = new THREE.RingGeometry(0.48, 0.62, 32);
+            const ringMat = new THREE.MeshBasicMaterial({ color: mainColor, side: THREE.DoubleSide });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.03;
+            root.add(ring);
+
+            root.userData = { bodyGroup, armGroup };
+            return root;
+        }
+
+        const player1Mesh = createAthleteModel(0x06b6d4, 0x22d3ee); // Mavi Takım
+        const player2Mesh = createAthleteModel(0xf43f5e, 0xfb7185); // Kırmızı Takım
+        scene.add(player1Mesh, player2Mesh);
+
+        // 3D Renkli Voleybol Topu
+        const ballGroup = new THREE.Group();
+        const ballSphere = new THREE.Mesh(
+            new THREE.SphereGeometry(COURT.ballRadius, 24, 24),
+            new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.05 })
+        );
+        ballSphere.castShadow = true;
+        ballGroup.add(ballSphere);
+
+        // Topun Üzerindeki Mavi ve Sarı Şerit Halkalar (Dönüşü net görmeyi sağlar)
+        const stripe1 = new THREE.Mesh(
+            new THREE.CylinderGeometry(COURT.ballRadius * 1.005, COURT.ballRadius * 1.005, 0.22, 24),
+            new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 })
+        );
+        const stripe2 = new THREE.Mesh(
+            new THREE.CylinderGeometry(COURT.ballRadius * 1.005, COURT.ballRadius * 1.005, 0.22, 24),
+            new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 })
+        );
+        stripe2.rotation.x = Math.PI / 2;
+        ballGroup.add(stripe1, stripe2);
+        scene.add(ballGroup);
+
+        // Topun Yere Düşeceği Noktayı Gösteren Hedef Halkası (Oyunu Çok Kolaylaştırır!)
+        const targetGroup = new THREE.Group();
+        const targetOuter = new THREE.Mesh(
+            new THREE.RingGeometry(0.45, 0.68, 32),
+            new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+        );
+        targetOuter.rotation.x = -Math.PI / 2;
+        const targetInner = new THREE.Mesh(
+            new THREE.CircleGeometry(0.25, 24),
+            new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+        );
+        targetInner.rotation.x = -Math.PI / 2;
+        targetGroup.add(targetOuter, targetInner);
+        targetGroup.position.y = 0.04;
+        scene.add(targetGroup);
+
+        /********************************************************************
+         * 4. WI-FI / P2P MULTIPLAYER (PeerJS WebRTC - Firebase Gerektirmez)
+         ********************************************************************/
+        let peer = null;
+        let conn = null;
+        const PEER_PREFIX = 'sv3d-voley-room-';
+
+        function cleanupNetwork() {
+            if (conn) {
+                try { conn.close(); } catch (e) {}
+                conn = null;
+            }
+            if (peer) {
+                try { peer.destroy(); } catch (e) {}
+                peer = null;
+            }
+            document.getElementById('net-badge').classList.add('hidden');
+        }
+
+        function hostMultiplayerRoom() {
+            cleanupNetwork();
+            const code = Math.floor(1000 + Math.random() * 9000).toString();
+            document.getElementById('host-code-display').textContent = code;
+            document.getElementById('host-status').innerHTML = `
+                <span class="w-3 h-3 rounded-full bg-amber-400 animate-ping"></span>
+                <span>Oda açılıyor, lütfen bekleyin...</span>
+            `;
+
+            peer = new Peer(PEER_PREFIX + code, { debug: 1 });
+
+            peer.on('open', () => {
+                document.getElementById('host-status').innerHTML = `
+                    <span class="w-3 h-3 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span>Oda Hazır! 2. Oyuncu <b>${code}</b> kodunu girince maç başlayacak.</span>
+                `;
+            });
+
+            peer.on('connection', (incomingConn) => {
+                conn = incomingConn;
+                setupConnectionHandlers('host');
+            });
+
+            peer.on('error', (err) => {
+                document.getElementById('host-status').innerHTML = `
+                    <span class="text-rose-400 font-bold">Bağlantı uyarısı: ${err.type}. Lütfen tekrar deneyin.</span>
+                `;
+            });
+        }
+
+        function joinMultiplayerRoom(code) {
+            cleanupNetwork();
+            const cleanCode = (code || '').trim();
+            if (cleanCode.length !== 4) {
+                document.getElementById('join-status').textContent = 'Lütfen 4 haneli oda kodunu eksiksiz girin.';
+                return;
+            }
+            document.getElementById('join-status').textContent = 'Odaya bağlanılıyor...';
+
+            peer = new Peer({ debug: 1 });
+            peer.on('open', () => {
+                conn = peer.connect(PEER_PREFIX + cleanCode, { reliable: false });
+                setupConnectionHandlers('client');
+            });
+            peer.on('error', () => {
+                document.getElementById('join-status').textContent = 'Oda bulunamadı! Kodu kontrol edip tekrar deneyin.';
+            });
+        }
+
+        function setupConnectionHandlers(role) {
+            conn.on('open', () => {
+                document.getElementById('net-badge').classList.remove('hidden');
+                document.getElementById('net-badge').classList.add('flex');
+                document.getElementById('net-badge-text').textContent = role === 'host' ? 'Wi-Fi: Oda Sahibi (Mavi)' : 'Wi-Fi: Konuk (Kırmızı)';
+                startGame(role);
+            });
+
+            conn.on('data', (data) => {
+                if (!data || !data.type) return;
+                if (role === 'host' && data.type === 'input') {
+                    remoteInput.x = data.x || 0;
+                    remoteInput.z = data.z || 0;
+                    if (data.jump) remoteInput.jump = true;
+                    if (data.dive) remoteInput.dive = true;
+                } else if (role === 'client' && data.type === 'state') {
+                    // Host'tan gelen senkronize fizik durumu
+                    Object.assign(p1State, data.p1);
+                    Object.assign(p2State, data.p2);
+                    Object.assign(ballState, data.ball);
+                    if (data.scores.p1 !== scores.p1 || data.scores.p2 !== scores.p2) {
+                        scores = data.scores;
+                        updateScoreUI();
+                    }
+                    if (data.banner) {
+                        showPointBanner(data.banner.title, data.banner.sub);
+                        sfx.playScore();
+                    }
+                    if (data.sfxHit) sfx.playHit(data.sfxHit);
+                } else if (data.type === 'rematch') {
+                    resetMatch();
+                }
+            });
+
+            conn.on('close', () => {
+                showPointBanner('BAĞLANTI KESİLDİ', 'Diğer oyuncu odadan ayrıldı.');
+            });
+        }
+
+        /********************************************************************
+         * 5. FİZİK MOTORU VE KOLAYLAŞTIRILMIŞ VOLEYBOL MEKANİĞİ
+         ********************************************************************/
+        function predictLandingSpot() {
+            // Topun parabolik olarak yere (y = ballRadius) düşeceği noktayı hesapla
+            const g = 19.5;
+            const y0 = ballState.y - COURT.ballRadius;
+            if (ballState.isWaitingServe) {
+                ballState.landingX = ballState.x;
+                ballState.landingZ = ballState.z;
+                return;
+            }
+            const vy = ballState.vy;
+            const disc = vy * vy + 2 * g * Math.max(0, y0);
+            const t = (vy + Math.sqrt(disc)) / g;
+            ballState.landingX = THREE.MathUtils.clamp(ballState.x + ballState.vx * t, -COURT.width / 2 - 2, COURT.width / 2 + 2);
+            ballState.landingZ = THREE.MathUtils.clamp(ballState.z + ballState.vz * t, -COURT.depth / 2 - 2, COURT.depth / 2 + 2);
+        }
+
+        function resetRally(server) {
+            servingSide = server;
+            p1State.x = -4.5; p1State.y = 0; p1State.z = 0;
+            p1State.vx = 0; p1State.vy = 0; p1State.vz = 0;
+            p1State.onGround = true;
+
+            p2State.x = 4.5; p2State.y = 0; p2State.z = 0;
+            p2State.vx = 0; p2State.vy = 0; p2State.vz = 0;
+            p2State.onGround = true;
+
+            ballState.x = server === 1 ? -4.2 : 4.2;
+            ballState.y = 3.9;
+            ballState.z = 0;
+            ballState.vx = 0;
+            ballState.vy = 0;
+            ballState.vz = 0;
+            ballState.isWaitingServe = true;
+            ballState.spikeEffect = false;
+            predictLandingSpot();
+        }
+
+        function moveAthlete(player, input, isLeftPlayer, dt) {
+            const moveSpeed = 7.8;
+            const gravity = 24.0;
+
+            if (player.hitCooldown > 0) player.hitCooldown -= dt;
+            if (player.diveCooldown > 0) player.diveCooldown -= dt;
+            if (player.swingAnim > 0) player.swingAnim = Math.max(0, player.swingAnim - dt * 4);
+
+            // Hızlı Kurtarma / Dalma (Dive)
+            if (input.dive && player.diveCooldown <= 0) {
+                player.diveCooldown = 0.75;
+                // Eğer yön tuşuna basılmıyorsa otomatik topun düşeceği yere doğru atıl!
+                let dirX = input.x;
+                let dirZ = input.z;
+                if (Math.hypot(dirX, dirZ) < 0.1) {
+                    dirX = ballState.landingX - player.x;
+                    dirZ = ballState.landingZ - player.z;
+                }
+                const len = Math.hypot(dirX, dirZ) || 1;
+                player.vx = (dirX / len) * 13.5;
+                player.vz = (dirZ / len) * 13.5;
+                if (player.onGround) {
+                    player.vy = 4.8;
+                    player.onGround = false;
+                }
+                sfx.playJump();
+            } else {
+                // Normal akıcı hareket + hafif manyetik top yardımı
+                player.vx = THREE.MathUtils.lerp(player.vx, input.x * moveSpeed, dt * 14);
+                player.vz = THREE.MathUtils.lerp(player.vz, input.z * moveSpeed, dt * 14);
+            }
+
+            // Zıplama
+            if (input.jump && player.onGround) {
+                player.vy = 10.2;
+                player.onGround = false;
+                sfx.playJump();
+            }
+
+            // Tek seferlik buton tetiklemelerini sıfırla
+            input.jump = false;
+            input.dive = false;
+
+            // Pozisyon Güncelleme
+            player.x += player.vx * dt;
+            player.z += player.vz * dt;
+            player.y += player.vy * dt;
+
+            if (!player.onGround) {
+                player.vy -= gravity * dt;
+                if (player.y <= 0) {
+                    player.y = 0;
+                    player.vy = 0;
+                    player.onGround = true;
+                }
+            }
+
+            // Saha Sınırları (Fileyi geçemesin)
+            if (isLeftPlayer) {
+                player.x = THREE.MathUtils.clamp(player.x, -COURT.width / 2 - 1.0, -0.65);
+            } else {
+                player.x = THREE.MathUtils.clamp(player.x, 0.65, COURT.width / 2 + 1.0);
+            }
+            player.z = THREE.MathUtils.clamp(player.z, -COURT.depth / 2 - 1.2, COURT.depth / 2 + 1.2);
+        }
+
+        function checkPlayerBallHit(player, isLeftPlayer, input) {
+            if (player.hitCooldown > 0) return 0;
+
+            const hitCenterY = player.y + 1.25;
+            const dx = ballState.x - player.x;
+            const dy = ballState.y - hitCenterY;
+            const dz = ballState.z - player.z;
+            const dist = Math.hypot(dx, dy, dz);
+
+            // Kolay ve keyifli oynanış için geniş vuruş yarıçapı (1.58m)
+            if (dist < 1.58) {
+                player.hitCooldown = 0.28;
+                player.swingAnim = 1.0;
+                ballState.isWaitingServe = false;
+                ballState.lastTouch = isLeftPlayer ? 1 : 2;
+
+                // Oyuncu havadaysa ve yüksekteyse -> SÜPER SMAÇ!
+                const isSpike = !player.onGround && player.y > 0.55;
+                const targetX = isLeftPlayer
+                    ? (isSpike ? 4.2 + Math.random() * 3.0 : 5.2)
+                    : (isSpike ? -4.2 - Math.random() * 3.0 : -5.2);
+
+                // Oyuncunun yön tuşuna göre çapraz vuruş imkanı
+                const aimZ = THREE.MathUtils.clamp(input.z * 3.6 + (Math.random() - 0.5) * 1.2, -COURT.depth / 2 + 0.8, COURT.depth / 2 - 0.8);
+
+                const flightTime = isSpike ? 0.68 : 1.18;
+                const gravity = 19.5;
+
+                ballState.vx = (targetX - ballState.x) / flightTime;
+                ballState.vz = (aimZ - ballState.z) / flightTime;
+                ballState.vy = (0.5 * gravity * flightTime * flightTime - (ballState.y - COURT.ballRadius)) / flightTime;
+
+                ballState.spikeEffect = isSpike;
+                ballState.spinZ = isLeftPlayer ? -12 : 12;
+                predictLandingSpot();
+
+                const power = isSpike ? 1.5 : 1.0;
+                sfx.playHit(power);
+                return power;
+            }
+            return 0;
+        }
+
+        function updateAI(dt) {
+            // Yapay Zeka (Sağ Saha - Kırmızı Takım)
+            let targetX = 4.8;
+            let targetZ = 0;
+
+            if (ballState.isWaitingServe && servingSide === 2) {
+                // AI Servis atışı
+                targetX = ballState.x;
+                targetZ = ballState.z;
+                if (Math.abs(p2State.x - ballState.x) < 0.6) {
+                    p2LocalInput.jump = true;
+                }
+            } else if (ballState.landingX > -0.2) {
+                // Top sağ sahaya geliyorsa düşeceği noktanın hafif arkasına geç
+                targetX = THREE.MathUtils.clamp(ballState.landingX + 0.2, 0.9, COURT.width / 2 - 0.5);
+                targetZ = THREE.MathUtils.clamp(ballState.landingZ, -COURT.depth / 2 + 0.5, COURT.depth / 2 - 0.5);
+
+                // Top yaklaştığında zıpla ve smaç vur
+                const distToBall = Math.hypot(ballState.x - p2State.x, ballState.z - p2State.z);
+                if (distToBall < 1.8 && ballState.y > 1.8 && ballState.y < 3.6 && p2State.onGround) {
+                    p2LocalInput.jump = true;
+                }
+                // Uzak toplara dal
+                if (distToBall > 2.6 && ballState.y < 1.6 && p2State.diveCooldown <= 0) {
+                    p2LocalInput.dive = true;
+                }
+            }
+
+            const dx = targetX - p2State.x;
+            const dz = targetZ - p2State.z;
+            p2LocalInput.x = Math.abs(dx) > 0.18 ? Math.sign(dx) * Math.min(1, Math.abs(dx) * 1.5) : 0;
+            p2LocalInput.z = Math.abs(dz) > 0.18 ? Math.sign(dz) * Math.min(1, Math.abs(dz) * 1.5) : 0;
+        }
+
+        function updatePhysics(dt) {
+            if (roundFreezeTimer > 0) {
+                roundFreezeTimer -= dt;
+                if (roundFreezeTimer <= 0) {
+                    document.getElementById('point-banner').classList.add('hidden');
+                    resetRally(servingSide);
+                }
+                return;
+            }
+
+            // Modlara göre oyuncu girdilerini hazırla
+            let p1In = localInput;
+            let p2In = p2LocalInput;
+
+            if (gameMode === 'ai') {
+                updateAI(dt);
+                p2In = p2LocalInput;
+            } else if (gameMode === 'host') {
+                p2In = remoteInput;
+            }
+
+            moveAthlete(p1State, p1In, true, dt);
+            moveAthlete(p2State, p2In, false, dt);
+
+            // Top bekliyorsa hafifçe havada salınsın
+            if (ballState.isWaitingServe) {
+                ballState.y = 3.7 + Math.sin(performance.now() * 0.005) * 0.22;
+            } else {
+                const prevX = ballState.x;
+                ballState.x += ballState.vx * dt;
+                ballState.y += ballState.vy * dt;
+                ballState.z += ballState.vz * dt;
+                ballState.vy -= 19.5 * dt; // Yerçekimi
+
+                // File Çarpışma Kontrolü (x = 0 düzlemi)
+                if ((prevX < 0 && ballState.x >= -COURT.ballRadius) || (prevX > 0 && ballState.x <= COURT.ballRadius)) {
+                    if (Math.abs(ballState.x) <= COURT.ballRadius + 0.12 && ballState.y < COURT.netHeight + COURT.ballRadius * 0.6) {
+                        if (ballState.y >= COURT.netHeight - 0.15) {
+                            // Filenin üst bandına çarptı -> Sekip geçebilir!
+                            ballState.y = COURT.netHeight + COURT.ballRadius * 0.65;
+                            ballState.vy = Math.abs(ballState.vy) * 0.55 + 3.5;
+                            ballState.vx *= 0.65;
+                        } else {
+                            // File gövdesine takıldı -> Geri sek
+                            ballState.vx = -ballState.vx * 0.45;
+                            ballState.x = prevX < 0 ? -COURT.ballRadius - 0.15 : COURT.ballRadius + 0.15;
+                        }
+                        sfx.playHit(0.7);
+                        predictLandingSpot();
+                    }
+                }
+
+                // Yere Düşme -> Sayı Kontrolü
+                if (ballState.y <= COURT.ballRadius) {
+                    ballState.y = COURT.ballRadius;
+                    handleBallTouchGround();
+                }
+            }
+
+            // Oyuncu - Top Vuruş Kontrolü
+            const hit1 = checkPlayerBallHit(p1State, true, p1In);
+            const hit2 = checkPlayerBallHit(p2State, false, p2In);
+
+            // Host ise istemciye durumu gönder
+            if (gameMode === 'host' && conn && conn.open) {
+                conn.send({
+                    type: 'state',
+                    p1: p1State,
+                    p2: p2State,
+                    ball: ballState,
+                    scores,
+                    sfxHit: Math.max(hit1, hit2)
+                });
+            }
+        }
+
+        function handleBallTouchGround() {
+            // Top kimin yarı sahasına düştü? (Saha içi / Dışı kolay kural: X < 0 ise Sağ takım sayı alır, X >= 0 ise Sol takım sayı alır)
+            const pointForP1 = ballState.x >= 0;
+            let bannerTitle = '';
+            let bannerSub = '';
+
+            if (pointForP1) {
+                scores.p1++;
+                servingSide = 1;
+                bannerTitle = ballState.spikeEffect ? '🔥 SÜPER SMAÇ!' : '🏐 MAVİ SAYI ALDI!';
+                bannerSub = 'Mavi Takım +1 Puan Kazandı';
+            } else {
+                scores.p2++;
+                servingSide = 2;
+                bannerTitle = ballState.spikeEffect ? '🔥 SÜPER SMAÇ!' : '🏐 KIRMIZI SAYI ALDI!';
+                bannerSub = 'Kırmızı Takım +1 Puan Kazandı';
+            }
+
+            updateScoreUI();
+            sfx.playScore();
+            showPointBanner(bannerTitle, bannerSub);
+
+            if (gameMode === 'host' && conn && conn.open) {
+                conn.send({
+                    type: 'state',
+                    p1: p1State,
+                    p2: p2State,
+                    ball: ballState,
+                    scores,
+                    banner: { title: bannerTitle, sub: bannerSub }
+                });
+            }
+
+            if (scores.p1 >= COURT.winScore || scores.p2 >= COURT.winScore) {
+                showWinnerModal();
+                roundFreezeTimer = 999;
+            } else {
+                roundFreezeTimer = 1.65;
+            }
+        }
+
+        /********************************************************************
+         * 6. GÖRSEL GÜNCELLEME VE KAMERA KONTROLÜ
+         ********************************************************************/
+        function syncVisuals(dt) {
+            // Oyuncu 1 Modeli
+            player1Mesh.position.set(p1State.x, p1State.y, p1State.z);
+            player1Mesh.userData.armGroup.rotation.z = p1State.swingAnim * 1.4;
+
+            // Oyuncu 2 Modeli
+            player2Mesh.position.set(p2State.x, p2State.y, p2State.z);
+            player2Mesh.rotation.y = Math.PI; // Fileye baksın
+            player2Mesh.userData.armGroup.rotation.z = p2State.swingAnim * 1.4;
+
+            // Top Modeli
+            ballGroup.position.set(ballState.x, ballState.y, ballState.z);
+            ballGroup.rotation.z += ballState.spinZ * dt;
+            ballGroup.rotation.x += ballState.vx * 0.4 * dt;
+
+            // Smaç Ateş Rengi Efekti
+            ballSphere.material.emissive.setHex(ballState.spikeEffect ? 0xf97316 : 0x000000);
+            ballSphere.material.emissiveIntensity = ballState.spikeEffect ? 0.45 : 0;
+
+            // Hedef Halkası (Topun düşeceği yeri gösterir)
+            targetGroup.position.x = THREE.MathUtils.lerp(targetGroup.position.x, ballState.landingX, dt * 18);
+            targetGroup.position.z = THREE.MathUtils.lerp(targetGroup.position.z, ballState.landingZ, dt * 18);
+            const pulse = 1 + Math.sin(performance.now() * 0.012) * 0.12;
+            targetGroup.scale.set(pulse, 1, pulse);
+
+            // Kamera Takibi
+            if (cameraMode === 'tv') {
+                const targetCamX = THREE.MathUtils.clamp(ballState.x * 0.22, -3.5, 3.5);
+                camera.position.lerp(new THREE.Vector3(targetCamX, 11.2, 17.2), dt * 5);
+                camera.lookAt(targetCamX * 0.5, 1.4, 0);
+            } else {
+                // Oyuncu Arkası 3D Kamera (Client ise Sağ oyuncunun arkasından, değilse Sol oyuncunun arkasından)
+                const isClientRight = gameMode === 'client';
+                const focusPlayer = isClientRight ? p2State : p1State;
+                const camOffsetX = isClientRight ? 6.8 : -6.8;
+                const desiredPos = new THREE.Vector3(focusPlayer.x + camOffsetX, 5.2, focusPlayer.z * 0.7);
+                camera.position.lerp(desiredPos, dt * 7);
+                camera.lookAt(0, 1.6, ballState.z * 0.35);
+            }
+        }
+
+        /********************************************************************
+         * 7. KLAVYE VE DOKUNMATİK (MOBİL / TABLET) KONTROLLERİ
+         ********************************************************************/
+        const keys = {};
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+                e.preventDefault();
+            }
+            if (e.code === 'Space') localInput.jump = true;
+            if (e.code === 'ShiftLeft' || e.code === 'KeyE') localInput.dive = true;
+
+            // Aynı Cihazda 2 Kişi Modu için 2. Oyuncu Zıplama/Kurtarma
+            if (gameMode === 'local2p') {
+                if (e.code === 'Enter' || e.code === 'NumpadEnter') p2LocalInput.jump = true;
+                if (e.code === 'ShiftRight' || e.code === 'Slash') p2LocalInput.dive = true;
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        function pollKeyboardInput() {
+            if (joyActive) return; // Dokunmatik joystick aktifse klavye üzerine yazmasın
+
+            // Kamera açısına göre yönleri otomatik uyarla
+            let kx = 0, kz = 0;
+
+            if (gameMode === 'local2p') {
+                // 1. Oyuncu Sadece WASD
+                if (keys['KeyD']) kx += 1;
+                if (keys['KeyA']) kx -= 1;
+                if (keys['KeyS']) kz += 1;
+                if (keys['KeyW']) kz -= 1;
+
+                // 2. Oyuncu Ok Tuşları
+                let p2x = 0, p2z = 0;
+                if (keys['ArrowRight']) p2x += 1;
+                if (keys['ArrowLeft']) p2x -= 1;
+                if (keys['ArrowDown']) p2z += 1;
+                if (keys['ArrowUp']) p2z -= 1;
+                const len2 = Math.hypot(p2x, p2z);
+                p2LocalInput.x = len2 > 1 ? p2x / len2 : p2x;
+                p2LocalInput.z = len2 > 1 ? p2z / len2 : p2z;
+            } else {
+                // Tek Kişi veya Wi-Fi Multiplayer (Hem WASD hem Ok Tuşları çalışır)
+                if (keys['KeyD'] || keys['ArrowRight']) kx += 1;
+                if (keys['KeyA'] || keys['ArrowLeft']) kx -= 1;
+                if (keys['KeyS'] || keys['ArrowDown']) kz += 1;
+                if (keys['KeyW'] || keys['ArrowUp']) kz -= 1;
+            }
+
+            if (cameraMode === 'follow') {
+                // Oyuncu Arkası Kamerada İleri/Geri X eksenidir
+                const isClientRight = gameMode === 'client';
+                const forwardX = -kz * (isClientRight ? -1 : 1);
+                const sideZ = kx * (isClientRight ? -1 : 1);
+                kx = forwardX;
+                kz = sideZ;
+            }
+
+            const len = Math.hypot(kx, kz);
+            localInput.x = len > 1 ? kx / len : kx;
+            localInput.z = len > 1 ? kz / len : kz;
+        }
+
+        // Mobil & Tablet Sanal Joystick
+        const joyZone = document.getElementById('joy-left');
+        const joyKnob = document.getElementById('joy-left-knob');
+        let joyActive = false;
+        let joyTouchId = null;
+
+        function handleJoystickMove(clientX, clientY) {
+            const rect = joyZone.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            const maxRadius = rect.width * 0.38;
+
+            let dx = clientX - centerX;
+            let dy = clientY - centerY;
+            const dist = Math.hypot(dx, dy);
+
+            if (dist > maxRadius) {
+                dx = (dx / dist) * maxRadius;
+                dy = (dy / dist) * maxRadius;
+            }
+
+            joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+
+            let nx = dx / maxRadius;
+            let nz = dy / maxRadius;
+
+            if (cameraMode === 'follow') {
+                const isClientRight = gameMode === 'client';
+                const forwardX = -nz * (isClientRight ? -1 : 1);
+                const sideZ = nx * (isClientRight ? -1 : 1);
+                nx = forwardX;
+                nz = sideZ;
+            }
+
+            localInput.x = nx;
+            localInput.z = nz;
+        }
+
+        joyZone.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.changedTouches[0];
+            joyTouchId = touch.identifier;
+            joyActive = true;
+            handleJoystickMove(touch.clientX, touch.clientY);
+        }, { passive: false });
+
+        joyZone.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === joyTouchId) {
+                    handleJoystickMove(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+                }
+            }
+        }, { passive: false });
+
+        function resetJoystick() {
+            joyActive = false;
+            joyTouchId = null;
+            joyKnob.style.transform = 'translate(0px, 0px)';
+            localInput.x = 0;
+            localInput.z = 0;
+        }
+        joyZone.addEventListener('touchend', resetJoystick);
+        joyZone.addEventListener('touchcancel', resetJoystick);
+
+        // Mobil Zıpla & Kurtar Butonları
+        const btnJump = document.getElementById('btn-touch-jump');
+        const btnDive = document.getElementById('btn-touch-dive');
+
+        btnJump.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            localInput.jump = true;
+        }, { passive: false });
+        btnJump.addEventListener('mousedown', () => { localInput.jump = true; });
+
+        btnDive.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            localInput.dive = true;
+        }, { passive: false });
+        btnDive.addEventListener('mousedown', () => { localInput.dive = true; });
+
+        /********************************************************************
+         * 8. ARAYÜZ (UI) VE OYUN AKIŞI YÖNETİMİ
+         ********************************************************************/
+        function updateScoreUI() {
+            document.getElementById('score-p1').textContent = scores.p1;
+            document.getElementById('score-p2').textContent = scores.p2;
+        }
+
+        function showPointBanner(title, sub) {
+            const banner = document.getElementById('point-banner');
+            document.getElementById('point-banner-title').textContent = title;
+            document.getElementById('point-banner-sub').textContent = sub;
+            banner.classList.remove('hidden');
+        }
+
+        function showWinnerModal() {
+            const modal = document.getElementById('win-modal');
+            const maviWon = scores.p1 > scores.p2;
+            document.getElementById('win-title').textContent = maviWon ? '🏆 MAVİ TAKIM KAZANDI!' : '🏆 KIRMIZI TAKIM KAZANDI!';
+            document.getElementById('win-score-text').textContent = `Maç Skoru: ${scores.p1} - ${scores.p2}`;
+            modal.classList.remove('hidden');
+        }
+
+        function resetMatch() {
+            scores.p1 = 0;
+            scores.p2 = 0;
+            roundFreezeTimer = 0;
+            updateScoreUI();
+            document.getElementById('win-modal').classList.add('hidden');
+            document.getElementById('point-banner').classList.add('hidden');
+            resetRally(1);
+        }
+
+        function startGame(mode) {
+            sfx.init();
+            gameMode = mode;
+            document.getElementById('menu-modal').classList.add('hidden');
+            document.getElementById('hud-bar').classList.remove('hidden');
+
+            // Dokunmatik veya küçük ekranlarda dokunmatik kontrolleri göster
+            const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.innerWidth < 1024;
+            if (isTouchDevice) {
+                document.getElementById('touch-controls').classList.remove('hidden');
+                document.getElementById('pc-hint').classList.add('hidden');
+            } else {
+                document.getElementById('touch-controls').classList.remove('hidden'); // İsteyen fare/dokunmatik ekranda da basabilsin
+                document.getElementById('pc-hint').classList.remove('hidden');
+            }
+
+            resetMatch();
+        }
+
+        // Menü Butonları
+        document.getElementById('btn-play-ai').addEventListener('click', () => {
+            cleanupNetwork();
+            startGame('ai');
+        });
+
+        document.getElementById('btn-play-local2p').addEventListener('click', () => {
+            cleanupNetwork();
+            startGame('local2p');
+        });
+
+        document.getElementById('btn-host-room').addEventListener('click', () => {
+            document.getElementById('view-main').classList.add('hidden');
+            document.getElementById('view-host').classList.remove('hidden');
+            hostMultiplayerRoom();
+        });
+
+        document.getElementById('btn-cancel-host').addEventListener('click', () => {
+            cleanupNetwork();
+            document.getElementById('view-host').classList.add('hidden');
+            document.getElementById('view-main').classList.remove('hidden');
+        });
+
+        document.getElementById('btn-join-menu').addEventListener('click', () => {
+            document.getElementById('view-main').classList.add('hidden');
+            document.getElementById('view-join').classList.remove('hidden');
+            document.getElementById('join-code-input').focus();
+        });
+
+        document.getElementById('btn-cancel-join').addEventListener('click', () => {
+            cleanupNetwork();
+            document.getElementById('view-join').classList.add('hidden');
+            document.getElementById('view-main').classList.remove('hidden');
+        });
+
+        document.getElementById('btn-connect-join').addEventListener('click', () => {
+            const code = document.getElementById('join-code-input').value;
+            joinMultiplayerRoom(code);
+        });
+
+        document.getElementById('btn-menu').addEventListener('click', () => {
+            cleanupNetwork();
+            gameMode = 'menu';
+            document.getElementById('win-modal').classList.add('hidden');
+            document.getElementById('view-host').classList.add('hidden');
+            document.getElementById('view-join').classList.add('hidden');
+            document.getElementById('view-main').classList.remove('hidden');
+            document.getElementById('menu-modal').classList.remove('hidden');
+        });
+
+        document.getElementById('btn-camera').addEventListener('click', () => {
+            cameraMode = cameraMode === 'tv' ? 'follow' : 'tv';
+            document.getElementById('camera-label').textContent = cameraMode === 'tv' ? 'TV Kamera' : 'Oyuncu Kamerası';
+        });
+
+        document.getElementById('btn-sound').addEventListener('click', (e) => {
+            sfx.enabled = !sfx.enabled;
+            e.currentTarget.textContent = sfx.enabled ? '🔊' : '🔇';
+        });
+
+        document.getElementById('btn-rematch').addEventListener('click', () => {
+            resetMatch();
+            if (conn && conn.open) {
+                conn.send({ type: 'rematch' });
+            }
+        });
+
+        document.getElementById('btn-win-menu').addEventListener('click', () => {
+            document.getElementById('btn-menu').click();
+        });
+
+        // Pencere Boyutlandırma
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        /********************************************************************
+         * 9. ANA OYUN DÖNGÜSÜ (60 FPS AKICI LOOP)
+         ********************************************************************/
+        let lastTime = performance.now();
+
+        function gameLoop(now) {
+            requestAnimationFrame(gameLoop);
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            pollKeyboardInput();
+
+            if (gameMode === 'ai' || gameMode === 'local2p' || gameMode === 'host') {
+                updatePhysics(dt);
+            } else if (gameMode === 'client') {
+                // İstemci (2. Oyuncu) girdilerini Host'a gönderir
+                if (conn && conn.open) {
+                    conn.send({
+                        type: 'input',
+                        x: localInput.x,
+                        z: localInput.z,
+                        jump: localInput.jump,
+                        dive: localInput.dive
+                    });
+                    localInput.jump = false;
+                    localInput.dive = false;
+                }
+            } else {
+                // Menü arka planında sinematik kamera dönüşü
+                const t = now * 0.00035;
+                camera.position.set(Math.sin(t) * 16, 9.5, Math.cos(t) * 16);
+                camera.lookAt(0, 1.5, 0);
+            }
+
+            if (gameMode !== 'menu') {
+                syncVisuals(dt);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            resetRally(1);
+            syncVisuals(0.016);
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
